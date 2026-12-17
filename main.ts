@@ -91,15 +91,39 @@ for (let i = 0; i < nCols; i++) {
 }
 parts.push(header + '\n');
 
+// Sparse row emission: cost per row scales with the row's own cell count,
+// not the total column count. COMMAS[g] is a run of g commas for gaps.
+const COMMAS = new Array(nCols + 1);
+COMMAS[0] = '';
+for (let i = 1; i <= nCols; i++) COMMAS[i] = COMMAS[i - 1] + ',';
+const emptyLine = nCols > 0 ? COMMAS[nCols - 1] + '\n' : '\n';
 const line = new Array(nCols);
-const emptyLine = nCols > 0 ? ','.repeat(nCols - 1) + '\n' : '\n';
+let maxCells = 0;
+for (let r = 0; r < rowCells.length; r++) {
+  const m = rowCells[r].length >> 1;
+  if (m > maxCells) maxCells = m;
+}
+const posBuf = new Int32Array(maxCells);
 let chunk = '';
 for (let r = 0; r < rowCells.length; r++) {
   const cells = rowCells[r];
-  if (cells.length === 0) { chunk += emptyLine; continue; }
-  line.fill('');
-  for (let i = 0; i < cells.length; i += 2) line[pos[cells[i]]] = cells[i + 1];
-  chunk += line.join(',') + '\n';
+  const m = cells.length >> 1;
+  if (m === 0) { chunk += emptyLine; continue; }
+  for (let i = 0; i < m; i++) {
+    const p = pos[cells[2 * i]];
+    posBuf[i] = p;
+    line[p] = cells[2 * i + 1];
+  }
+  const ps = posBuf.subarray(0, m);
+  ps.sort(); // numeric sort on typed array
+  let prev = 0;
+  let s = '';
+  for (let i = 0; i < m; i++) {
+    const p = ps[i];
+    s += COMMAS[p - prev] + line[p];
+    prev = p;
+  }
+  chunk += s + COMMAS[nCols - 1 - prev] + '\n';
   if (chunk.length > 1 << 20) { parts.push(chunk); chunk = ''; }
 }
 parts.push(chunk);
